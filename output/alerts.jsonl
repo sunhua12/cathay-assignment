@@ -1,0 +1,2 @@
+{"at_utc": "2026-12-08T05:30:31Z", "run_id": "manual__2026-06-04T00:30:00+08:00", "delivery_date": "2026-06-04", "error": "transactions_20260604.csv: no data rows"}
+{"at_utc": "2026-12-08T05:30:31Z", "run_id": "manual__2026-06-05T00:30:00+08:00", "delivery_date": "2026-06-05", "error": "transactions_20260605.csv: 5 bytes (< 50)"}
