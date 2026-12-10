@@ -36,9 +36,13 @@ assert (OUTPUT_DIR / "daily_success.csv").read_text(encoding="utf-8").splitlines
 ]
 
 alerts = [json.loads(line) for line in (OUTPUT_DIR / "alerts.jsonl").read_text(encoding="utf-8").splitlines()]
-
+assert alerts[-2]["dag_id"] == "cathay_daily_transactions"
+assert alerts[-2]["task_id"] == "validate_input"
 assert alerts[-2]["delivery_date"] == "2026-06-04"
 assert "no data rows" in alerts[-2]["error"]
+
+assert alerts[-1]["dag_id"] == "cathay_daily_transactions"
+assert alerts[-1]["task_id"] == "validate_input"
 assert alerts[-1]["delivery_date"] == "2026-06-05"
 assert "< 50" in alerts[-1]["error"]
 

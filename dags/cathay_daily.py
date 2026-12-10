@@ -35,21 +35,38 @@ OUTPUT_DIR = Path(os.getenv("CATHAY_OUTPUT_DIR", ROOT / "output"))
     },
 )
 def daily_pipeline():
-    @task(retries=0, do_xcom_push=False, on_failure_callback=on_failure)
-    def validate_and_publish():
-        day = delivery_day(get_current_context())
-        if not day:
-            raise ValueError("Manual runs require delivery_date (YYYY-MM-DD)")
-        cathay_pipeline.process(day, INPUT_DIR, OUTPUT_DIR)
+    task_args = {"retries": 0, "on_failure_callback": on_failure}
 
-    validate_and_publish()
+    @task(**task_args, do_xcom_push=False)
+    def validate_input() -> None:
+        cathay_pipeline.validate_file(cathay_pipeline.input_path(require_delivery_day(), INPUT_DIR))
+
+    @task(**task_args)
+    def stage_delivery() -> list[str]:
+        return cathay_pipeline.stage_delivery(require_delivery_day(), INPUT_DIR, OUTPUT_DIR)
+
+    @task(**task_args, do_xcom_push=False)
+    def publish_summary(affected_dates: list[str]) -> None:
+        cathay_pipeline.publish_summary(require_delivery_day(), affected_dates, OUTPUT_DIR)
+
+    affected = stage_delivery()
+    validate_input() >> affected
+    publish_summary(affected)
 
 
-def on_failure(context):
+def on_failure(context) -> None:
+    day = delivery_day(context)
+    ti = context.get("task_instance")
+    logical_date = context.get("logical_date")
     data = {
         "at_utc": pendulum.now("UTC").to_iso8601_string(),
-        "run_id": context["run_id"],
-        "delivery_date": delivery_day(context),
+        "dag_id": context["dag"].dag_id if context.get("dag") else "cathay_daily_transactions",
+        "task_id": ti.task_id if ti else None,
+        "run_id": context.get("run_id"),
+        "logical_date": logical_date.in_timezone("Asia/Taipei").to_iso8601_string() if logical_date else None,
+        "delivery_date": day,
+        "input_file": str(cathay_pipeline.input_path(day, INPUT_DIR).relative_to(ROOT)) if day else None,
+        "try_number": ti.try_number if ti else None,
         "error": str(context.get("exception", "task failed")),
     }
     line = json.dumps(data, ensure_ascii=False)
@@ -60,7 +77,14 @@ def on_failure(context):
         stream.write(line + "\n")
 
 
-def delivery_day(context):
+def require_delivery_day() -> str:
+    day = delivery_day(get_current_context())
+    if not day:
+        raise ValueError("Manual runs require delivery_date (YYYY-MM-DD)")
+    return day
+
+
+def delivery_day(context) -> str | None:
     run = context["dag_run"]
     if run.run_type == DagRunType.MANUAL:
         return (run.conf or {}).get("delivery_date")
